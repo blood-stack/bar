@@ -73,6 +73,7 @@ try:
         assert results[name]['cpu']<=1 and results[name]['peak_pss']<=25*1024,name
     if not quick:
         sp.run(['scripts/check'],check=True)
+        sp.run(["scripts/idle"],check=True)
         assert digest()==revision
         gate.write_text(json.dumps(results)+'\n')
 finally:

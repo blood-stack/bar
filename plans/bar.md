@@ -39,7 +39,7 @@ Blood 0.0.25. Pure barcore owns policy, app owns scheduling, layout and dispatch
 | [x] notifications | native/state.c, app/main.blood | scheduler | pause count and three modes | scripts/smoke | feat: preserve DND |
 | [x] media | native/media.c, native/test_media.c | bootstrap | only eligible MPRIS players, stale target refused | scripts/check | feat: follow media |
 | [x] calendar | native/state.c, app/main.blood | scheduler | local date, HH:MM, anchored yad | scripts/smoke | feat: render clock |
-| [ ] integration | scripts/smoke, scripts/check | all providers | isolated X11 and mock services, input storms and provider stalls | scripts/check | test: exercise desktop |
+| [x] integration | scripts/smoke, scripts/check | all providers | isolated X11 and mock services, input storms and provider stalls | scripts/check | test: exercise desktop |
 | [ ] optimize | scripts/bench, docs/benchmarks.md | integration | 3 alternating 300s trials after 30s warmup, 1h soak | scripts/bench | perf: verify release budgets |
 | [ ] cutover | scripts/switch, managed i3 template, docs/smoke-tests.md | optimize | validate rendered config, apply, reload, check docks, restore legacy on failure | scripts/switch | feat: activate Blood bar |
 
@@ -68,3 +68,7 @@ Workers branch from the interface commit. dock owns native/dock.c and native/tes
 ### 2026-12-27 implementation evidence
 
 The isolated provider branches were integrated, with follow-up fixes for gain quantization, Pulse operation ownership, long browser argument lists and offset output reservations. The internal dock API takes the calculated panel rectangle. The IPC adapter converts output rectangles once. Current release candidate passed scripts/check, including 4 Blood unit tests, 84 media assertions, 53 X checks, 200 pixel responses and nested i3 reservations. The original five-minute baseline in target/baseline.jsonl reached 28.6958% CPU and 41690 KiB final PSS. Remaining gates are the timed release run and verified live cutover. Full evaluation uses scripts/qualify, which drives scripts/bench. No remote is configured for this repository.
+
+### Integrated provider and switch tests
+
+The live read-only idle trace passed with zero helpers. Private X11 + session D-Bus + i3 IPC tests passed with a hung player, changed track, DND controls, i3 reconnect and serialized Redshift actions. The input harness compares real X pixels on an isolated display. scripts/switch uses a host-scoped i3 include and a local backup of the three original definitions. The bmoi renderer rejected an unknown flag even on the alternate hostname, so no new template data variable is required. The three switch tests passed. The timed candidate remains unchanged.

@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Install a qualified bar or restore the locally saved i3bar definitions."""
+import argparse, hashlib, json, os, re, signal, socket, subprocess as sp, tempfile, time
+from pathlib import Path
+
+ROOT=Path(__file__).resolve().parent.parent
+HOME=Path.home()
+CONFIG=HOME/'.config/i3/config'
+ACTIVE=CONFIG.with_name('active-bars.conf')
+BACKUP=CONFIG.with_name('legacy-bars.conf')
+BINARY=HOME/'.local/bin/bar'
+SOURCE=ROOT/'target/bar'
+EXPECTED={'HDMI-0':(5888,1532,1920,88),'DVI-D-0':(0,1579,2048,77),'DP-2':(2048,2048,3840,112)}
+LAUNCH='exec_always --no-startup-id ~/.local/bin/bar\n'
+INCLUDE='include ~/.config/i3/active-bars.conf'
+
+def legacy(config):
+    blocks=re.findall(r'^bar \{\n.*?^\}\n',config,re.M|re.S)
+    if len(blocks)!=3 or not all('i3bar_command i3bar -t' in b for b in blocks):
+        raise ValueError('Expected the three original desktop bars')
+    return ''.join(blocks)
+
+def matches(tree,kind):
+    seen=set()
+    for output in tree['nodes']:
+        name=output['name']
+        if name not in EXPECTED: continue
+        for dock in output['nodes']:
+            if dock['name']!='bottomdock': continue
+            geometry=tuple(dock['rect'][field] for field in ('x','y','width','height'))
+            classes=[w.get('window_properties',{}).get('class') for w in dock['nodes']]
+            if geometry!=EXPECTED[name] or classes!=[kind]: return False
+            seen.add(name)
+    return seen==set(EXPECTED)
+
+def ipc(*args):
+    return json.loads(sp.check_output(['i3-msg',*args],timeout=4))
+
+def replace(path,data,mode=0o600):
+    with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as f:
+        f.write(data)
+        os.fchmod(f.fileno(),mode)
+    os.replace(f.name,path)
+
+def validate(path):
+    sp.run(['i3','-C','-c',path],check=True,timeout=10)
+
+def qualified():
+    record=json.loads((ROOT/'target/release/passed.json').read_text())
+    content=SOURCE.read_bytes()
+    if record['sha256']!=hashlib.sha256(content).hexdigest():
+        raise SystemExit('Build changed since qualification')
+    for k in ('bar1','bar2','bar3','soak'):
+        if record[k]['cpu']>1 or record[k]['peak_pss']>25600: raise SystemExit('Budget exceeded')
+    return content
+
+def pids():
+    for proc in Path('/proc').glob('[0-9]*'):
+        try:
+            if proc.stat().st_uid!=os.getuid() or (proc/'exe').resolve(strict=True)!=BINARY: continue
+            if os.fsencode('DISPLAY='+os.environ['DISPLAY']) in (proc/'environ').read_bytes().split(b'\0'):
+                yield int(proc.name)
+        except (OSError,RuntimeError): continue
+
+def verify(active):
+    kind='BloodBar' if active else 'i3bar'
+    for _ in range(60):
+        if matches(ipc('-t','get_tree'),kind) and len(list(pids()))==int(active):
+            print('PASS',kind,'owns all three bottom docks')
+            return
+        time.sleep(.2)
+    raise RuntimeError('Unexpected i3 dock ownership or size')
+
+def apply(active):
+    replace(ACTIVE,LAUNCH.encode() if active else BACKUP.read_bytes())
+    validate(CONFIG)
+    if not active:
+        for pid in pids(): os.kill(pid,signal.SIGTERM)
+    if not all(item['success'] for item in ipc('reload')): raise RuntimeError('i3 reload failed')
+    if active:
+        time.sleep(.7)
+        if not list(pids()): ipc('exec --no-startup-id ~/.local/bin/bar')
+    verify(active)
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('mode',choices=['prepare','blood','legacy','status'])
+    mode=parser.parse_args().mode
+    if socket.gethostname()!='ubuntu-h7': raise SystemExit('This switch targets ubuntu-h7 only')
+    if mode=='status':
+        verify(bool(list(pids())))
+        return
+    if mode=='prepare':
+        verify(False)
+        data=legacy(CONFIG.read_text()).encode()
+        for path in (ACTIVE,BACKUP):
+            if path.exists() and path.read_bytes()!=data: raise SystemExit(f'Preserve existing {path}')
+        for path in (ACTIVE,BACKUP): replace(path,data)
+        return
+    if INCLUDE not in CONFIG.read_text(): raise SystemExit('Apply the managed i3 include first')
+    original=legacy(BACKUP.read_text()).encode()
+    if ACTIVE.read_bytes() not in (original,LAUNCH.encode()): raise SystemExit('Unexpected active configuration')
+    if mode=='legacy':
+        apply(False)
+        return
+    data=qualified()
+    if BINARY.exists() and BINARY.read_bytes()!=data:
+        raise SystemExit('Existing installed binary differs. Preserve it before replacing.')
+    if list(pids()):
+        verify(True)
+        return
+    verify(False)
+    if not BINARY.exists(): replace(BINARY,data,0o755)
+    try:
+        apply(True)
+        time.sleep(3)
+        verify(True)
+    except BaseException:
+        print('Restoring i3bar after failed activation')
+        apply(False)
+        raise
+
+if __name__=='__main__': main()

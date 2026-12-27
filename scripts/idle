@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""Trace real provider startup and four idle ticks on an isolated read-only display."""
+from pathlib import Path
+import os, subprocess as sp, tempfile, re
+os.chdir(Path(__file__).resolve().parent.parent)
+with tempfile.TemporaryDirectory() as tmp:
+    log=Path(tmp)/'execs'
+    env=dict(os.environ,I3SOCK=sp.check_output(['i3','--get-socketpath'],text=True).strip(),
+             BAR_READ_ONLY='1',BAR_TIMING='1')
+    assert 'BAR_FIXTURE' not in env
+    result=sp.run(['xvfb-run','-a','-s','-screen 0 7808x2160x24 -noreset',
+                   'timeout','5','strace','-f','-qq','-e','trace=execve,execveat','-o',log,'target/bar'],
+                  env=env,text=True,capture_output=True,timeout=12)
+    assert result.returncode==124 and (result.stdout+result.stderr).count('tick ')>=4,(result.returncode,(result.stdout+result.stderr)[-500:])
+    calls=[line for line in log.read_text().splitlines() if re.search(r'\bexecve(at)?\(',line)]
+    assert len(calls)==1 and '"target/bar"' in calls[0],calls
+    print('PASS zero helper executions during startup and idle refresh')

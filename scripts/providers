@@ -1,0 +1,145 @@
+#!/usr/bin/python3
+"""Integration fixtures run only on private X11, IPC, D-Bus and temporary state."""
+import os, sys, tempfile, subprocess as sp, json, struct, re, socket, time, threading
+from pathlib import Path
+from gi.repository import GLib
+import dbus, dbus.service, dbus.mainloop.glib
+
+os.chdir(Path(__file__).resolve().parent.parent)
+if sys.argv[1:]!=['private']:
+    with tempfile.TemporaryDirectory() as home:
+        env=dict(os.environ,GIO_USE_VFS='local',HOME=home,XDG_STATE_HOME=home,XDG_CONFIG_HOME=home,XDG_CACHE_HOME=home,
+                 XDG_RUNTIME_DIR=home,I3SOCK=home+'/ipc',PULSE_SERVER='unix:'+home+'/no-audio',
+                 BAR_TRACE='1',BAR_PRIVATE=home)
+        sys.exit(sp.call(['dbus-run-session','--','xvfb-run','-a','-s','-screen 0 7808x2160x24 -noreset',
+                          sys.executable,__file__,'private'],env=env))
+root=Path(os.environ['BAR_PRIVATE'])
+assert root==Path.home() and root.parent==Path('/tmp')
+assert os.environ['PULSE_SERVER']=='unix:'+str(root)+'/no-audio'
+assert os.environ['DISPLAY'].startswith(':') and os.environ['DBUS_SESSION_BUS_ADDRESS'].startswith('unix:')
+dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+session=dbus.SessionBus()
+PROPS='org.freedesktop.DBus.Properties'
+PLAYER='org.mpris.MediaPlayer2.Player'
+DUNST='org.dunstproject.cmd0'
+calls=[]
+
+class Player(dbus.service.Object):
+    title='fixture <song> & artist'
+    @dbus.service.method(PROPS,in_signature='s',out_signature='a{sv}')
+    def GetAll(self,name):
+        return {'PlaybackStatus':'Playing','CanControl':True,'CanPause':True,
+                'Metadata':dbus.Dictionary({'xesam:title':self.title,'mpris:trackid':'track'},signature='sv')}
+    @dbus.service.method(PLAYER)
+    def PlayPause(self):
+        calls.append('play')
+    @dbus.service.signal(PROPS,signature='sa{sv}as')
+    def PropertiesChanged(self,iface,changed,invalidated): pass
+
+class Stalled(dbus.service.Object):
+    @dbus.service.method(PROPS,in_signature='s',out_signature='a{sv}',async_callbacks=('reply','error'))
+    def GetAll(self,name,reply,error): pass
+
+class Dunst(dbus.service.Object):
+    @dbus.service.method(PROPS,in_signature='s',out_signature='a{sv}')
+    def GetAll(self,name):
+        return {'paused':bool(calls and calls[-1]=='paused'),'waitingLength':dbus.UInt32(3)}
+    @dbus.service.method(PROPS,in_signature='ssv')
+    def Set(self,iface,key,value):
+        assert iface==DUNST and key=='paused'
+        calls.append('paused' if value else 'resumed')
+
+spotify=dbus.service.BusName('org.mpris.MediaPlayer2.spotify',session)
+music=Player(spotify,'/org/mpris/MediaPlayer2')
+stalled_bus=dbus.SessionBus(private=True)
+mpv=dbus.service.BusName('org.mpris.MediaPlayer2.mpv.fixture',stalled_bus)
+stalled=Stalled(mpv,'/org/mpris/MediaPlayer2')
+notifier=dbus.service.BusName('org.freedesktop.Notifications',session)
+dunst=Dunst(notifier,'/org/freedesktop/Notifications')
+loop=GLib.MainLoop()
+threading.Thread(target=loop.run,daemon=True).start()
+server=socket.socket(socket.AF_UNIX)
+server.bind(os.environ['I3SOCK'])
+server.listen()
+connections=[]
+commands=[]
+def send(conn,t,value):
+    payload=json.dumps(value).encode()
+    conn.sendall(struct.pack('=6sII',b'i3-ipc',len(payload),t)+payload)
+def ipc():
+    while True:
+        c,_=server.accept()
+        connections.append(c)
+        try:
+            with c,c.makefile('rb') as f:
+                while header:=f.read(14):
+                    magic,n,t=struct.unpack('=6sII',header)
+                    assert magic==b'i3-ipc'
+                    body=f.read(n)
+                    if t==0: commands.append(body)
+                    replies={0:[{'success':True}],1:[dict(output='DP-2',name='1:active',focused=True)],
+                        2:{'success':True},3:[dict(name=name,active=True,rect=dict(x=x,y=y,width=w,height=h))
+                        for name,x,y,w,h in [('DVI-D-0',0,504,2048,1152),('DP-2',2048,0,3840,2160),
+                                              ('HDMI-0',5888,540,1920,1080)]],12:{'name':'default'}}
+                    send(c,t,replies[t])
+        except OSError: pass
+threading.Thread(target=ipc,daemon=True).start()
+
+(root/'scripts').mkdir()
+(root/'redshift').mkdir()
+state=root/'redshift/temperature'
+state.write_text('4500')
+controller=root/'scripts/redshift-control'
+controller.write_text('''#!/bin/sh
+set -eu
+sleep .08
+file="$HOME/redshift/temperature"
+echo $(( $(cat "$file") + $2 )) > "$file.new"
+mv "$file.new" "$file"
+''')
+controller.chmod(0o700)
+log=root/'events'
+panel=sp.Popen(['target/bar'],stderr=log.open('w'))
+def wait(condition,timeout=3):
+    until=time.monotonic()+timeout
+    while time.monotonic()<until:
+        if condition(): return
+        if panel.poll() is not None: break
+        time.sleep(.015)
+    raise AssertionError((calls,commands,log.read_text()[-550:]))
+def region(s,block):
+    matches=re.findall(rf'^hit {s} {block} (\d+) (\d+)',log.read_text(),re.M)
+    return tuple(map(int,matches[-1])) if matches else None
+def click(s,block,button,repeat=1):
+    left,width=region(s,block)
+    x,y=[(5888,1580),(0,1610),(2048,2100)][s]
+    sp.run(['xdotool','mousemove',str(x+left+width//2),str(y),'click','--delay','8',
+            '--repeat',str(repeat),str(button)],check=True)
+try:
+    wait(lambda: region(2,4))
+    click(2,4,1)
+    wait(lambda: calls==['play'])
+    music.title='unexpected replacement'
+    click(2,4,1)
+    time.sleep(.15)
+    assert calls==['play'],calls
+    click(2,300,1)
+    wait(lambda: commands)
+    assert commands[-1]==b'workspace --no-auto-back-and-forth "1:active"'
+    mute=root/'codex-notification-sound/audio-muted'
+    for button,mode in [(2,'resumed'),(3,'paused'),(1,'resumed')]:
+        n=len(calls)
+        click(1,3,button)
+        wait(lambda: len(calls)>n and calls[-1]==mode)
+        assert mute.exists()==(button!=1)
+    click(2,1,4,10)
+    wait(lambda: state.read_text().strip()=='6000')
+    connections[-1].shutdown(socket.SHUT_RDWR)
+    wait(lambda: len(connections)>1)
+    wait(lambda: log.read_text().count('tick ')>=3)
+    assert panel.poll() is None and not re.search('CRITICAL|WARNING',log.read_text()),log.read_text()[-800:]
+    print('PASS stalled mpv, Spotify identity, i3 workspace and reconnect, DND modes, ten queued wheel steps')
+finally:
+    panel.terminate()
+    panel.wait(timeout=3)
+    loop.quit()

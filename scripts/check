@@ -17,3 +17,5 @@ scripts/build
 scripts/cc scripts/latency.c -lX11 -lXtst -o target/latency
 scripts/smoke
 scripts/nested
+scripts/providers
+python3 scripts/test_switch.py
