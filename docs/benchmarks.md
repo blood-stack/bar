@@ -14,7 +14,7 @@ The first 300-second baseline finished at 28.6958% CPU and 41690 KiB PSS. A 12-s
 
 ## Release trials
 
-The build at d069de0 has SHA-256 `276f1b2e856ef0444316d6453037ecd2c3ef4d0db8cb21093fcd459c65d93bbe`. Subsequent changes to the test harness and switch do not affect that binary.
+The build at 4c15fbe has SHA-256 `276f1b2e856ef0444316d6453037ecd2c3ef4d0db8cb21093fcd459c65d93bbe`. Subsequent changes to the test harness and switch do not affect that binary.
 
 | Trial | CPU % of one core | Peak PSS MiB | Peak RSS MiB | Task schedules/s |
 |---|---:|---:|---:|---:|

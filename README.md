@@ -1,28 +1,70 @@
-# Bar
+# bar
 
-A single Blood 0.0.25 process draws three bottom panels on the ubuntu-h7 i3 desktop. It replaces i3bar, i3blocks and the Python layout wrappers. The clock retains minute precision. All data refreshes each second, and subscribed events and clicks can update the screen between ticks.
+**Three i3 panels. One process.** A native X11 status bar written in Blood and C.
 
-## Build and verify
+![Four i3 workspaces on the secondary display, followed by color temperature, muted notifications, volume and the clock](assets/workspaces.png)
 
-On Ubuntu 24.04 use Blood 0.0.25, Clang 19, pkg-config, X11/Xrender, PangoCairo, GLib/GIO, ALSA, PulseAudio with its GLib adapter, and json-c. Run these from the checkout. The header helper downloads Ubuntu development packages into ignored target/deps. It does not install software system-wide.
+The previous setup ran i3bar, i3blocks and a Python wrapper on each monitor. Bar shares one snapshot across all three screens. Every block refreshes once a second. Clicks, workspace switches and playback events can update the display between ticks.
 
-    scripts/headers
-    scripts/build
-    scripts/check
+The installed panel averaged **0.127% of one CPU core** and peaked at **7.14 MiB of proportional memory** over five minutes. The [benchmark report](docs/benchmarks.md) separates that live measurement from the comparison trials and simulated input tests.
 
-The test suite needs Python 3 with dbus and GI, Xvfb, xauth, xdotool, XTest development files, xwininfo, xprop, i3, D-Bus and taskset. It runs in disposable displays with mock controls. Read [smoke checks](docs/smoke-tests.md) before activation.
+Bar targets a [specific three-monitor layout](plans/bar.md). You can build and test it without changing your i3 configuration. To use it on different hardware, start with the [output map](native/ipc.c) and [dock geometry](native/dock.c).
 
-| Layer | Evidence | Role |
-|---|---|---|
-| Blood | app/main.blood, app/layout.blood, core/ | Deadlines, input policy, slider mapping and layout |
-| X11, Cairo and Pango | native/dock.c | Dock windows, bounded text cache, alpha and damaged areas |
-| i3 IPC | native/ipc.c | Output and workspace geometry, focus and mode |
-| GLib, GIO, ALSA and PulseAudio | native/state.c, native/media.c, native/audio.c | Main context, Dunst, MPRIS, jack and gain state |
+## Tech Stack and Why Chosen
 
-## Qualification and use
+| Layer | Job |
+| --- | --- |
+| [Blood 0.0.25](workspace.blood) | The [main loop](app/main.blood) schedules the next refresh against a monotonic clock. The [layout code](app/layout.blood) fits each screen independently. |
+| [C bindings](native/platform.blood) and [i3 IPC](native/ipc.c) | Native libraries expose X11 and desktop events to Blood without starting a shell on each tick. |
+| [Xlib, Cairo and Pango](native/dock.c) | Each dock reserves space in i3, measures the actual font and repaints only changed regions. |
+| [GLib and D-Bus](native/state.c), [PulseAudio and ALSA](native/audio.c) | The same event loop follows notification state, [MPRIS players](native/media.c) and audio changes while waiting for input. |
 
-The target is this desktop's HDMI-0, DVI-D-0 and DP-2 at Xft.dpi 135. Other outputs are ignored. It uses the current Hack Nerd Font Mono Bold fonts, X resources, wal palette, Dunst, yad, redshift-control and set-dual-jack-audio. A user action can execute a controller. Idle ticks read state directly. This is a desktop-specific replacement, without a tray, general widget configuration or Wayland support.
+## Install dependencies and run the tests
 
-With legacy bars still running, use scripts/idle for a read-only exec trace and scripts/qualify for the three alternating trial pairs plus the one-hour soak. The latter needs the active i3 session, strace, xrdb and a stable display layout. It measures a read-only Xvfb mirror against the live stack. Raw samples stay under target/release. A quick diagnostic, scripts/qualify --quick, cannot qualify a binary. See [benchmarks](docs/benchmarks.md).
+The tested environment is Ubuntu 24.04 with [Blood](https://github.com/anomalyco/blood) 0.0.25, Clang 19 and pkg-config. Install the development files for X11, Xrender, XRandR, Xext, PangoCairo and GLib/GIO. The linker also needs the runtime libraries for PulseAudio, its GLib adapter, ALSA and json-c.
 
-The installed executable is ~/.local/bin/bar. Run scripts/switch status to inspect dock ownership. Use scripts/switch legacy to restore the saved bars and scripts/switch blood to activate the qualified binary. Only the matching host uses the managed include. See [the plan](plans/bar.md) for the behavior reference, build gates and known risks.
+The tests use Python 3 with D-Bus and PyGObject, dbus-run-session, i3, Xvfb, xauth, xdotool, xwininfo, xprop, taskset and the XTest development files. The screenshots use Hack Nerd Font Mono Bold at 135 DPI.
+
+From the checkout root, run the following without sudo.
+
+```sh
+scripts/headers
+scripts/build
+scripts/check
+```
+
+[headers](scripts/headers) uses APT to download and extract the PulseAudio, ALSA and json-c development packages under `target/deps`. Skip it if those headers are already available. [build](scripts/build) writes `target/bar`. [check](scripts/check) rebuilds it, exercises the controls on an isolated X server and verifies that nested i3 reserves space for all three docks. These scripts take no flags.
+
+## Day-to-Day Usage
+
+![The smaller panel shows a single game workspace, color temperature, speaker volume and local date and time](assets/compact.png)
+
+Click a workspace to focus it. Scroll the thermometer in 150 K steps or the speaker in five-point steps. Middle-click the speaker to switch outputs. Click the date to open a calendar. The clock shows hours and minutes.
+
+| Output | Panel at 135 DPI | Controls |
+| --- | --- | --- |
+| HDMI-0 | 1920 × 88 | Workspaces, temperature, volume and calendar |
+| DVI-D-0 | 2048 × 77 | Adds notification modes and a waiting count |
+| DP-2 | 3840 × 112 | Adds playback controls and keeps the end of long track names visible |
+
+The output names are compiled in. Other outputs are ignored. The desktop uses X resources, a wal palette, Dunst, yad and two external helpers, `redshift-control` and `set-dual-jack-audio`. Those helpers and the managed i3 include are specific to the original setup. There is no tray or Wayland backend.
+
+## Commands for the reference desktop
+
+The switch tool installs `target/bar` as `bar` in the user’s local bin directory. The binary takes no command-line flags. With a matching i3 session, set `BAR_READ_ONLY=1` to ignore clicks. Running the full application creates real dock windows. Use the isolated tests above to try it safely.
+
+| Command | When to use it |
+| --- | --- |
+| `scripts/idle` | Trace a read-only instance with strace and verify that no helper starts on refresh. |
+| `scripts/qualify --quick` | Run a short diagnostic with live providers on Xvfb. Requires xrdb. This cannot approve a build for installation. |
+| `scripts/qualify` | With the original nine processes running, compare three pairs of five-minute trials and run a one-hour soak. |
+| `scripts/switch prepare` | Save the original three bar definitions before enabling the managed include. |
+| `scripts/switch blood` | Install and activate the exact binary that passed qualification. |
+| `scripts/switch status` | Verify the owner and geometry of all three docks. |
+| `scripts/switch legacy` | Restore the original i3bars and verify their return. |
+
+The [switch tool](scripts/switch) checks the hostname and exact display geometry. It only supports the original host. Read the [activation and rollback checks](docs/smoke-tests.md) before adapting it.
+
+## License
+
+This repository does not include a license.
