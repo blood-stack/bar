@@ -72,3 +72,7 @@ The isolated provider branches were integrated, with follow-up fixes for gain qu
 ### Integrated provider and switch tests
 
 The live read-only idle trace passed with zero helpers. Private X11 + session D-Bus + i3 IPC tests passed with a hung player, changed track, DND controls, i3 reconnect and serialized Redshift actions. The input harness compares real X pixels on an isolated display. scripts/switch uses a host-scoped i3 include and a local backup of the three original definitions. The bmoi renderer rejected an unknown flag even on the alternate hostname, so no new template data variable is required. The three switch tests passed. The timed candidate remains unchanged.
+
+### Rollback rehearsal
+
+Nested i3 4.23 accepted the new bar configuration on reload without starting its processes. Added a socket-scoped reconciliation step to scripts/switch and extended scripts/nested to exercise removal and restoration. PASS i3bar to Blood and back using the host include. Do not rely on reload alone.
