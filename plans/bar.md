@@ -60,3 +60,7 @@ Blood 0.0.25. Pure barcore owns policy, app owns scheduling, layout and dispatch
 ## Release and rollback
 
 Gate each idle run on ≤1% of a core, ≤25 MiB PSS, no periodic spawns. Record RSS, peaks, wakeups, jitter, p95 input-to-paint ≤50 ms, zero dropped clicks and one hour of stable memory. Test synthetic providers before real desktop. No release on partial evidence. Preserve original managed bar definitions and other hosts. Revert to them, refresh-config and reload i3 if live verification fails.
+
+### Parallel native work
+
+Workers branch from the interface commit. dock owns native/dock.c and native/test_dock.c, media owns native/media.c and native/test_media.c, audio owns native/audio.c and native/test_audio.c. Each builds its own standalone harness with GLib and the corresponding libraries before parent integration. No other shared writable paths. Main owns the remaining cards.
