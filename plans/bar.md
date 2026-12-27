@@ -40,8 +40,8 @@ Blood 0.0.25. Pure barcore owns policy, app owns scheduling, layout and dispatch
 | [x] media | native/media.c, native/test_media.c | bootstrap | only eligible MPRIS players, stale target refused | scripts/check | feat: follow media |
 | [x] calendar | native/state.c, app/main.blood | scheduler | local date, HH:MM, anchored yad | scripts/smoke | feat: render clock |
 | [x] integration | scripts/smoke, scripts/check | all providers | isolated X11 and mock services, input storms and provider stalls | scripts/check | test: exercise desktop |
-| [ ] optimize | scripts/bench, docs/benchmarks.md | integration | 3 alternating 300s trials after 30s warmup, 1h soak | scripts/bench | perf: verify release budgets |
-| [ ] cutover | scripts/switch, managed i3 template, docs/smoke-tests.md | optimize | validate rendered config, apply, reload, check docks, restore legacy on failure | scripts/switch | feat: activate Blood bar |
+| [x] optimize | scripts/bench, docs/benchmarks.md | integration | 3 alternating 300s trials after 30s warmup, 1h soak | scripts/bench | perf: verify release budgets |
+| [x] cutover | scripts/switch, managed i3 template, docs/smoke-tests.md | optimize | validate rendered config, apply, reload, check docks, restore legacy on failure | scripts/switch | feat: activate Blood bar |
 
 ## Worker prompt
 
@@ -76,3 +76,11 @@ The live read-only idle trace passed with zero helpers. Private X11 + session D-
 ### Rollback rehearsal
 
 Nested i3 4.23 accepted the new bar configuration on reload without starting its processes. Added a socket-scoped reconciliation step to scripts/switch and extended scripts/nested to exercise removal and restoration. PASS i3bar to Blood and back using the host include. Do not rely on reload alone.
+
+### Live verification
+
+scripts/qualify exited 0. The three pairs and one-hour results are in docs/benchmarks.md. scripts/idle independently verified zero refresh helper executions. Both rendered configurations passed i3 -C. The managed conditional applies only on ubuntu-h7. scripts/switch legacy restored three i3bars, then scripts/switch blood restored all three BloodBar docks. ps confirmed one process directly under i3 after the explicit exec correction. The binary matches the release digest. Physical device actions were not triggered on the user's session.
+
+### Delivery
+
+Dotfiles commit 3677de98 was verified at origin/main. The Blood checkout has no configured upstream. The live confirmation measured 0.1267% of one core and 7.14 MiB peak PSS over 300.001 seconds. Final scripts/check and scripts/switch status both exited 0 and the rebuilt executable matched the installed bytes. Rollback remains scripts/switch legacy. On this host preserve the active and backup includes along with the locally installed binary.

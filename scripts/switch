@@ -11,7 +11,7 @@ BACKUP=CONFIG.with_name('legacy-bars.conf')
 BINARY=HOME/'.local/bin/bar'
 SOURCE=ROOT/'target/bar'
 EXPECTED={'HDMI-0':(5888,1532,1920,88),'DVI-D-0':(0,1579,2048,77),'DP-2':(2048,2048,3840,112)}
-LAUNCH='exec_always --no-startup-id ~/.local/bin/bar\n'
+LAUNCH='exec_always --no-startup-id exec ~/.local/bin/bar\n'
 INCLUDE='include ~/.config/i3/active-bars.conf'
 
 def legacy(config):
@@ -105,7 +105,7 @@ def apply(active):
     sync_legacy(sp.check_output(['i3','--get-socketpath'],text=True).strip(),ids,os.environ)
     if active:
         time.sleep(.7)
-        if not list(pids()): ipc('exec --no-startup-id ~/.local/bin/bar')
+        if not list(pids()): ipc('exec --no-startup-id exec ~/.local/bin/bar')
     verify(active)
 
 def main():

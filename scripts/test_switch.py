@@ -3,6 +3,9 @@ from pathlib import Path
 policy=runpy.run_path(str(Path(__file__).with_name('switch')))
 
 class Switch(unittest.TestCase):
+    def test_i3_shell_replaces_itself(self):
+        self.assertEqual(policy["LAUNCH"],"exec_always --no-startup-id exec ~/.local/bin/bar\n")
+
     def test_legacy_extract_keeps_nested_colors_and_excludes_bindings(self):
         sample='set $black #000000\n'+'bar {\n  colors {\n  }\n  i3bar_command i3bar -t\n}\n'*3+'bindsym Mod1+x exec no\n'
         result=policy['legacy'](sample)
