@@ -1,0 +1,61 @@
+namespace bar
+
+priv const TEMPERATURE: i32 = 1
+priv const VOLUME: i32 = 2
+priv const DND: i32 = 3
+priv const MUSIC: i32 = 4
+priv const CALENDAR: i32 = 5
+priv const WORKSPACE: i32 = 100
+
+priv fn dispatch() needs { barnative.Platform } {
+    let event: [i32; 4] = [0; 4]
+    let level = barcore.slider(barnative.Platform.volume())
+    while barnative.Platform.pop(mut event) != 0i32 {
+        let id = event[0]
+        let button = event[1]
+        if button == 4i32 || button == 5i32 {
+            if id == TEMPERATURE {
+                let current = barnative.Platform.temperature()
+                if current > 0i32 {
+                    let delta = barcore.adjust(current, button) - current
+                    if delta != 0i32 {
+                        barnative.Platform.action(TEMPERATURE, delta, 0, 0)
+                    }
+                }
+            } else if id == VOLUME && barnative.Platform.volume() >= 0i32 {
+                let step = if button == 4i32 { 5i32 } else { -5i32 }
+                let target = barcore.gain(level + step)
+                level = barcore.slider(target)
+                barnative.Platform.action(VOLUME, target, 0, 0)
+            }
+        } else if button >= 1i32 && button <= 3i32 {
+            if id == VOLUME {
+                barnative.Platform.action(6, button, 0, 0)
+            } else if id == MUSIC || id == CALENDAR || id == DND || (id >= WORKSPACE && button == 1i32) {
+                barnative.Platform.action(id, button, event[2], event[3])
+            }
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { barnative.Platform } {
+        if barnative.Platform.start() == 0i32 { return 3u8 }
+        let due = barnative.Platform.now()
+        while barnative.Platform.wait(due) != 0i32 {
+            let now = barnative.Platform.now()
+            if now >= due {
+                barnative.Platform.tick(due)
+                due = barcore.next_tick(due, now)
+            }
+            dispatch()
+            let screen = 0i32
+            while screen < 3i32 {
+                if barnative.Platform.width(screen) > 0i32 { layout(screen) }
+                screen += 1i32
+            }
+        }
+        barnative.Platform.stop()
+        0u8
+    }
+}

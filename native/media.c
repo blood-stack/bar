@@ -29,10 +29,8 @@
 #define MEDIA_ARTIST_MAX 256
 #define MEDIA_TRACK_MAX 192
 #define MEDIA_TEXT_MAX 640
-#define MEDIA_ARGS_MAX 64
-#define MEDIA_ARG_MAX 256
 
-#define MEDIA_CALL_TIMEOUT_MS 1200
+#define MEDIA_CALL_TIMEOUT_MS 350
 #define MEDIA_REFRESH_STALL_US (3500LL * 1000)
 #define CLICK_MAX_AGE_US (15LL * 1000 * 1000)
 #define MEDIA_COALESCE_US (150LL * 1000)
@@ -416,158 +414,37 @@ static int media_click_action(const MediaDisplay *display, const MediaPlayer *fr
 }
 
 /* Chrome may flatten argv into a single space-separated process title. */
-static int media_shlex(const char *line, char *out, int max, size_t *count)
+static gboolean media_flavibot_cmdline(const char *raw,size_t len,const char *expected)
 {
-    int n = 0;
-    size_t pos = 0;
-    gboolean in_token = FALSE;
-    char quote = 0;
-    const char *p = line;
-
-    while (*p) {
-        char c = *p++;
-
-        if (quote) {
-            if (c == quote) {
-                quote = 0;
-            } else if (c == '\\' && quote == '"' && *p) {
-                c = *p++;
-                if (pos + 1 < MEDIA_ARG_MAX)
-                    out[(size_t)n * MEDIA_ARG_MAX + pos++] = c;
-            } else if (pos + 1 < MEDIA_ARG_MAX) {
-                out[(size_t)n * MEDIA_ARG_MAX + pos++] = c;
-            }
-            in_token = TRUE;
-            continue;
+    if (!raw || !len || len > 128*1024 || !expected) return FALSE;
+    while (len && !raw[len-1]) len--;
+    if (!len) return FALSE;
+    g_autofree char *copy = g_malloc(len+1);
+    memcpy(copy,raw,len);
+    copy[len]=0;
+    g_auto(GStrv) args=NULL;
+    if (memchr(copy,0,len)) {
+        GPtrArray *parts=g_ptr_array_new();
+        for (char *p=copy;p<copy+len;p+=strlen(p)+1) g_ptr_array_add(parts,g_strdup(p));
+        g_ptr_array_add(parts,NULL);
+        args=(char**)g_ptr_array_free(parts,FALSE);
+    } else if (!g_shell_parse_argv(copy,NULL,&args,NULL)) return FALSE;
+    const char *directory=NULL;
+    for (int i=0;args[i];i++) {
+        const char *v=NULL;
+        if (g_str_has_prefix(args[i],"--user-data-dir=")) v=args[i]+16;
+        else if (!strcmp(args[i],"--user-data-dir")) {
+            if (!args[++i]) return FALSE;
+            v=args[i];
         }
-        if (c == '\'' || c == '"') {
-            quote = c;
-            in_token = TRUE;
-            continue;
-        }
-        if (c == '\\' && *p) {
-            c = *p++;
-            if (pos + 1 < MEDIA_ARG_MAX)
-                out[(size_t)n * MEDIA_ARG_MAX + pos++] = c;
-            in_token = TRUE;
-            continue;
-        }
-        if (g_ascii_isspace(c)) {
-            if (in_token) {
-                if (pos >= MEDIA_ARG_MAX)
-                    return -1;
-                out[(size_t)n * MEDIA_ARG_MAX + pos] = 0;
-                n++;
-                if (n >= max)
-                    return -1;
-                pos = 0;
-                in_token = FALSE;
-            }
-            continue;
-        }
-        if (pos + 1 >= MEDIA_ARG_MAX)
-            return -1;
-        out[(size_t)n * MEDIA_ARG_MAX + pos++] = c;
-        in_token = TRUE;
+        if (!v) continue;
+        if (directory) return FALSE;
+        directory=v;
     }
-    if (quote)
-        return -1;
-    if (in_token) {
-        out[(size_t)n * MEDIA_ARG_MAX + pos] = 0;
-        n++;
-    }
-    *count = (size_t)n;
-    return 0;
-}
-
-static void media_path_normalize(const char *in, char *out, size_t cap)
-{
-    size_t n = 0;
-    gboolean slash = FALSE;
-
-    if (!out || cap == 0)
-        return;
-    for (; in && *in; in++) {
-        if (*in == '/') {
-            if (slash)
-                continue;
-            slash = TRUE;
-        } else {
-            slash = FALSE;
-        }
-        if (n + 1 >= cap)
-            break;
-        out[n++] = *in;
-    }
-    while (n > 1 && out[n - 1] == '/')
-        n--;
-    out[n] = 0;
-}
-
-static gboolean media_flavibot_cmdline(const char *raw, size_t len, const char *expected)
-{
-    char args[MEDIA_ARGS_MAX][MEDIA_ARG_MAX];
-    char flat[MEDIA_ARGS_MAX][MEDIA_ARG_MAX];
-    const char *tokens[MEDIA_ARGS_MAX];
-    char normalized[2][MEDIA_ARG_MAX];
-    int count = 0;
-    size_t off = 0, i;
-    int dirs = 0;
-    gboolean success = FALSE;
-
-    if (!raw || !expected)
-        return FALSE;
-    while (off < len) {
-        const char *token = raw + off;
-        size_t tlen = strnlen(token, len - off);
-
-        if (tlen > 0) {
-            if (count >= MEDIA_ARGS_MAX)
-                return FALSE;
-            if (tlen >= MEDIA_ARG_MAX)
-                return FALSE;
-            memcpy(args[count], token, tlen);
-            args[count][tlen] = 0;
-            tokens[count] = args[count];
-            count++;
-        }
-        off += tlen + 1;
-    }
-    if (count == 0)
-        return FALSE;
-    if (count == 1) {
-        size_t shlexed = 0;
-
-        if (media_shlex(tokens[0], &flat[0][0], MEDIA_ARGS_MAX, &shlexed) != 0 || shlexed == 0)
-            return FALSE;
-        count = (int)shlexed;
-        for (i = 0; i < shlexed; i++)
-            tokens[i] = flat[i];
-    }
-
-    for (i = 0; i < (size_t)count; i++) {
-        const char *arg = tokens[i];
-        const char *value = NULL;
-
-        if (strncmp(arg, "--user-data-dir=", 16) == 0)
-            value = arg + 16;
-        else if (strcmp(arg, "--user-data-dir") == 0) {
-            if (i + 1 >= (size_t)count)
-                return FALSE;
-            value = tokens[++i];
-        }
-        if (!value)
-            continue;
-        if (dirs >= 2)
-            return FALSE;
-        media_path_normalize(value, normalized[dirs], sizeof normalized[dirs]);
-        dirs++;
-    }
-    if (dirs == 1) {
-        media_path_normalize(expected, normalized[1], sizeof normalized[1]);
-        success = strcmp(normalized[0], normalized[1]) == 0;
-    }
-    return success;
+    if (!directory) return FALSE;
+    size_t n=strlen(directory);
+    while (n && directory[n-1]=='/') n--;
+    return strlen(expected)==n && !memcmp(directory,expected,n);
 }
 
 static gboolean media_flavibot_pid(guint32 pid, const char *proc_root, const char *expected)
@@ -747,7 +624,7 @@ static void media_pid_cb(GObject *source, GAsyncResult *res, gpointer user)
     if (dedicated) {
         refresh->pending++;
         g_dbus_connection_call(media_conn, call->owner, OBJECT, PROPS_IFACE, "GetAll",
-                               g_variant_new("(s)", PLAYER_IFACE), NULL,
+                               g_variant_new("(s)", PLAYER_IFACE), G_VARIANT_TYPE("(a{sv})"),
                                G_DBUS_CALL_FLAGS_NO_AUTO_START, MEDIA_CALL_TIMEOUT_MS,
                                refresh->cancel, media_props_cb, call);
         refresh->pending--;
@@ -775,13 +652,13 @@ static void media_owner_cb(GObject *source, GAsyncResult *res, gpointer user)
                 refresh->pending++;
                 g_dbus_connection_call(media_conn, DBUS_NAME, DBUS_PATH, DBUS_NAME,
                                        "GetConnectionUnixProcessID",
-                                       g_variant_new("(s)", call->name), NULL,
+                                       g_variant_new("(s)", call->owner), NULL,
                                        G_DBUS_CALL_FLAGS_NONE, MEDIA_CALL_TIMEOUT_MS,
                                        refresh->cancel, media_pid_cb, call);
             } else {
                 refresh->pending++;
                 g_dbus_connection_call(media_conn, call->owner, OBJECT, PROPS_IFACE, "GetAll",
-                                       g_variant_new("(s)", PLAYER_IFACE), NULL,
+                                       g_variant_new("(s)", PLAYER_IFACE), G_VARIANT_TYPE("(a{sv})"),
                                        G_DBUS_CALL_FLAGS_NO_AUTO_START, MEDIA_CALL_TIMEOUT_MS,
                                        refresh->cancel, media_props_cb, call);
             }
@@ -813,8 +690,9 @@ static void media_list_cb(GObject *source, GAsyncResult *res, gpointer user)
         while (g_variant_iter_next(&iter, "&s", &name)) {
             MediaCall *call;
 
-            if (media_rank(name) == MEDIA_RANK_NONE)
+            if (media_rank(name) == MEDIA_RANK_NONE || strlen(name)>=MEDIA_NAME_MAX)
                 continue;
+            if (refresh->pending > MEDIA_MAX_PLAYERS) break;
             call = g_new0(MediaCall, 1);
             call->refresh = refresh;
             g_strlcpy(call->name, name, sizeof call->name);
@@ -1017,7 +895,7 @@ void bar_media_click(int button)
     click->display = display;
     click->button = button;
     g_dbus_connection_call(media_conn, display.owner, OBJECT, PROPS_IFACE, "GetAll",
-                           g_variant_new("(s)", PLAYER_IFACE), NULL,
+                           g_variant_new("(s)", PLAYER_IFACE), G_VARIANT_TYPE("(a{sv})"),
                            G_DBUS_CALL_FLAGS_NO_AUTO_START, MEDIA_CALL_TIMEOUT_MS,
                            NULL, media_click_props_cb, click);
 }

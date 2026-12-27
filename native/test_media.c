@@ -285,6 +285,9 @@ static void test_shortcut_parsing(void)
     char raw[512];
     size_t raw_len = 0;
 
+    memset(raw, 120, sizeof raw);
+    strcpy(raw+320," --user-data-dir=/fixture/.local/share/flavibot-chrome");
+    CHECK(media_flavibot_cmdline(raw, strlen(raw), expected));
 #define RAW_NUL(parts) do { \
         size_t off = 0; \
         raw[0] = 0; \

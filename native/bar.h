@@ -23,7 +23,7 @@ void bar_media_click(int button); // verify displayed owner, identity, capabilit
 
 // Draw primitives. screen 0 HDMI-0, 1 DVI-D-0, 2 DP-2. No automatic monitor discovery.
 int bar_dock_init(void); // nonzero on success. Return zero on display failure
-void bar_dock_set(int screen, int x, int y, int width, int height); // entire monitor rect, width=0 removes
+void bar_dock_set(int screen, int x, int y, int width, int height); // bottom dock rect, width=0 removes
 int bar_dock_width(int screen);
 int bar_measure(int screen, const char *markup); // Pango pixels
 void bar_begin(int screen); // begin frame. Clear frame list
@@ -32,3 +32,12 @@ void bar_end(int screen); // only changed regions, flush
 void bar_dock_stop(void);
 // Input callback implemented by parent, root coords, id as passed to bar_draw
 void bar_click(int screen, int id, int button, int root_x, int root_y);
+
+void bar_ipc_start(void);
+void bar_ipc_tick(void);
+void bar_focus(int id);
+int bar_workspace_count(int screen);
+int bar_workspace_state(int screen, int index);
+const char *bar_workspace_name(int screen, int index);
+const char *bar_mode(void);
+void bar_demo(void);

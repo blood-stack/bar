@@ -1,0 +1,136 @@
+namespace bar
+
+priv const GAP: str = r#"<span size="1" letter_spacing="20480"> </span>"#
+
+priv fn text(field: i32, index: i32) -> str needs { barnative.Platform } {
+    let buf: [u8; 16384] = [0; 16384]
+    let n = barnative.Platform.text(field, index, mut buf)
+    std.text.from_utf8_slice(buf[0..n]) ?? ""
+}
+
+priv fn song(length: i32) -> str needs { barnative.Platform } {
+    let glyph = if barnative.Platform.playing() == 1i32 { "▶️" } else { "⏸️" }
+    let label = text(MUSIC, length)
+    let markup: str = "<span size='70%'>🎵$GAP<span size='x-small' rise='8192'>$glyph</span>$GAP$label</span>"
+    markup
+}
+
+priv fn fit_song(screen: i32, room: i32) -> str needs { barnative.Platform } {
+    let high = barnative.Platform.track_length()
+    if high == 0i32 { return "" }
+    let full = song(high)
+    if barnative.Platform.measure(screen, full) <= room { return full }
+    let low = 0i32
+    while low < high {
+        let mid = (low + high + 1i32) / 2i32
+        if barnative.Platform.measure(screen, song(mid)) <= room {
+            low = mid
+        } else {
+            high = mid - 1i32
+        }
+    }
+    song(low)
+}
+
+priv fn workspaces(screen: i32) -> i32 needs { barnative.Platform } {
+    let edge = 0i32
+    let count = barnative.Platform.workspace_count(screen)
+    let index = 0i32
+    while index < count {
+        let name = text(WORKSPACE + screen, index)
+        let state = barnative.Platform.workspace_state(screen, index)
+        let width = barnative.Platform.measure(screen, name) + 13i32
+        barnative.Platform.draw(screen, edge, width, name, state, WORKSPACE + screen * 100i32 + index)
+        edge += width
+        index += 1i32
+    }
+    let mode = text(0, 0)
+    if mode.len > 0u64 {
+        let width = barnative.Platform.measure(screen, mode) + 13i32
+        barnative.Platform.draw(screen, edge, width, mode, 4, 0)
+        edge += width
+    }
+    edge + 8i32
+}
+
+priv struct Block {
+    label: str,
+    style: i32,
+    id: i32,
+}
+
+priv fn notification(compact: bool) -> Block needs { barnative.Platform } {
+    let count = barnative.Platform.dnd()
+    let icon = if count >= 0i32 { "🔕" } else if count == -2i32 { "🔇" } else { "🔔" }
+    let name = if count > 0i32 { "DND ($count)" } else if count == 0i32 { "DND" }
+        else if count == -2i32 { "Silent" } else if count == -1i32 { "Notis" } else { "ERR" }
+    let label = if compact { icon.clone() } else { "$icon$GAP$name" }
+    Block { label, style: if count >= 0i32 { 5i32 } else { 0i32 }, id: DND }
+}
+
+priv fn audio(compact: bool) -> Block needs { barnative.Platform } {
+    let jack = barnative.Platform.jack()
+    let icon = if jack == 1i32 { "🎧" } else if jack == 2i32 { "🔊" } else { "🔉" }
+    let raw = barnative.Platform.volume()
+    let value = barcore.slider(raw)
+    let suffix = if compact { "" } else { "%" }
+    let label = if raw < 0i32 { "$icon${GAP}ERR" } else { "$icon$GAP$value$suffix" }
+    Block { label, style: if barnative.Platform.muted() != 0i32 { 6i32 } else { 0i32 }, id: VOLUME }
+}
+
+priv fn layout(screen: i32) needs { barnative.Platform } {
+    barnative.Platform.begin(screen)
+    let left = workspaces(screen)
+    let right = barnative.Platform.width(screen)
+    let padding = if screen == 1i32 { 15i32 } else { 25i32 }
+    let gap = padding + 25i32
+    let kelvin = barnative.Platform.temperature()
+    let heat = if kelvin < 0i32 { "🌡️${GAP}ERR" } else { "🌡️$GAP$kelvin K" }
+    let date = "📅$GAP${text(CALENDAR, 0)}"
+    let time = text(CALENDAR, 1)
+    let volume = audio(false)
+    let small = audio(true)
+    let room = right - left - barnative.Platform.measure(screen, heat) - gap - padding
+    let min_music = 0i32
+    if screen == 2i32 && barnative.Platform.track_length() > 0i32 {
+        min_music = barnative.Platform.measure(screen, song(0)) + gap
+    }
+    let day_width = barnative.Platform.measure(screen, date) + gap
+    let time_width = barnative.Platform.measure(screen, time) + gap
+    let sound_width = barnative.Platform.measure(screen, volume.label)
+    let short_dnd = false
+    if screen == 1i32 {
+        let full = notification(false)
+        short_dnd = room < day_width + sound_width + gap + barnative.Platform.measure(screen, full.label)
+        room -= gap + barnative.Platform.measure(screen, notification(short_dnd).label)
+    }
+    let form = barcore.fit(room, min_music, day_width, time_width, sound_width,
+        barnative.Platform.measure(screen, small.label))
+    let blocks: Vec<Block> = Vec.new()
+    blocks.push(Block { label: heat, style: 0, id: TEMPERATURE })
+    if screen == 1i32 { blocks.push(notification(short_dnd)) }
+    if form >= 3i32 { blocks.push(small) } else { blocks.push(volume) }
+    if min_music > 0i32 && form < 2i32 {
+        let budget = room - sound_width - gap - (if form == 0i32 { day_width } else { time_width })
+        blocks.push(Block { label: fit_song(screen, budget), style: 0, id: MUSIC })
+    }
+    if form < 4i32 {
+        blocks.push(Block { label: if form == 0i32 { date } else { time }, style: 0, id: CALENDAR })
+    }
+    let edge = right - padding
+    let index = blocks.len()
+    while index > 0u64 {
+        index -= 1u64
+        let item = blocks[index]
+        let width = barnative.Platform.measure(screen, item.label)
+        edge -= width
+        if edge >= left {
+            barnative.Platform.draw(screen, edge, width, item.label, item.style, item.id)
+        }
+        if index > 0u64 {
+            edge -= gap
+            if edge >= left { barnative.Platform.draw(screen, edge, 25, "│", 7, 0) }
+        }
+    }
+    barnative.Platform.end(screen)
+}

@@ -1,0 +1,26 @@
+namespace barnative
+
+pub extern service Platform {
+    fn start() -> i32 = "bar_start"
+    fn stop() = "bar_stop"
+    fn now() -> u64 = "bar_now"
+    fn wait(due: u64) -> i32 = "bar_wait"
+    fn tick(due: u64) = "bar_tick"
+    fn pop(mut event: [i32]) -> i32 = "bar_pop"
+    fn action(id: i32, value: i32, x: i32, y: i32) = "bar_action"
+    fn temperature() -> i32 = "bar_temperature"
+    fn volume() -> i32 = "bar_volume"
+    fn muted() -> i32 = "bar_is_muted"
+    fn jack() -> i32 = "bar_output"
+    fn dnd() -> i32 = "bar_dnd"
+    fn playing() -> i32 = "bar_is_playing"
+    fn track_length() -> i32 = "bar_track_length"
+    fn text(field: i32, index: i32, mut data: [u8]) -> u64 = "bar_text"
+    fn workspace_count(screen: i32) -> i32 = "bar_workspace_count"
+    fn workspace_state(screen: i32, index: i32) -> i32 = "bar_workspace_state"
+    fn width(screen: i32) -> i32 = "bar_dock_width"
+    fn measure(screen: i32, markup: [u8]) -> i32 = "bar_width"
+    fn begin(screen: i32) = "bar_begin"
+    fn draw(screen: i32, x: i32, width: i32, markup: [u8], style: i32, id: i32) = "bar_paint"
+    fn end(screen: i32) = "bar_finish"
+}

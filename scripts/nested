@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Run i3 with three fake outputs. Verify dock reservations without a live WM reload."""
+import json, os, subprocess as sp, tempfile, time
+from pathlib import Path
+os.chdir(Path(__file__).resolve().parent.parent)
+with tempfile.TemporaryDirectory() as tmp:
+    x=sp.Popen(['Xvfb','-displayfd','1','-screen','0','7808x2160x24','-nolisten','tcp','-noreset'],stdout=sp.PIPE,text=True)
+    wm=panel=None
+    try:
+        display=':'+x.stdout.readline().strip()
+        assert display[1:].isdigit()
+        env=dict(os.environ,DISPLAY=display,HOME=tmp,XDG_RUNTIME_DIR=tmp,BAR_FIXTURE='1',I3SOCK=tmp+'/ipc')
+        cfg=Path(tmp)/'config'
+        cfg.write_text('''# i3 config file (v4)
+font pango:monospace 10
+ipc-socket '''+tmp+'''/ipc
+fake-outputs 2048x1152+0+504,3840x2160+2048+0,1920x1080+5888+540
+''')
+        def get(kind):
+            return json.loads(sp.check_output(['i3-msg','-s',tmp+'/ipc','-t',kind],env=env))
+        wm=sp.Popen(['i3','-c',cfg],env=env,stdout=sp.DEVNULL)
+        for _ in range(100):
+            if Path(tmp+'/ipc').exists(): break
+            time.sleep(.03)
+        rects=[w['rect'] for w in get('get_workspaces')]
+        assert len(rects)==3,rects
+        panel=sp.Popen(['target/bar'],env=env)
+        for _ in range(80):
+            time.sleep(.05)
+            actual=sorted((r['rect']['x'],r['rect']['height']) for r in get('get_workspaces'))
+            if actual==[(0,1075),(2048,2048),(5888,992)]: break
+        assert actual==[(0,1075),(2048,2048),(5888,992)],actual
+        print('PASS i3 reserves 77, 112 and 88 pixels on offset monitors')
+    finally:
+        for child in (panel,wm,x):
+            if child and child.poll() is None:
+                child.terminate()
+                child.wait(timeout=3)

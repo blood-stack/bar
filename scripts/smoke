@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Exercise three isolated docks and actual X input without touching the desktop."""
+import os, subprocess as sp, tempfile, time, re
+from pathlib import Path
+
+os.chdir(Path(__file__).resolve().parent.parent)
+with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile(mode='w+') as log:
+    x=sp.Popen(['Xvfb','-displayfd','1','-screen','0','7808x2160x24','-nolisten','tcp'],stdout=sp.PIPE,text=True)
+    try:
+        display=':'+x.stdout.readline().strip()
+        assert display[1:].isdigit()
+        env=dict(os.environ,DISPLAY=display,BAR_TEST_DISPLAY=display,BAR_FIXTURE='1',BAR_TRACE='1',XDG_RUNTIME_DIR=tmp,HOME=tmp)
+        def run(*args):
+            return sp.check_output(args,env=env,text=True)
+        with sp.Popen(['target/bar'],env=env,stderr=log) as p:
+            try:
+                for _ in range(100):
+                    tree=run('xwininfo','-root','-tree')
+                    if '3840x112' in tree: break
+                    assert p.poll() is None, 'bar failed to start'
+                    time.sleep(.03)
+                for geometry in ['1920x88+5888+1532','2048x77+0+1579','3840x112+2048+2048']:
+                    assert geometry in tree,tree
+                    line=next(l for l in tree.splitlines() if geometry in l)
+                    hints=run('xprop','-id',line.split()[0],'_NET_WM_WINDOW_TYPE','_NET_WM_STRUT_PARTIAL')
+                    assert '_NET_WM_WINDOW_TYPE_DOCK' in hints and 'CARDINAL' in hints,hints
+                def read():
+                    return Path(f'/proc/self/fd/{log.fileno()}').read_text()
+                for _ in range(100):
+                    if "hit 2 1 " in read(): break
+                    assert p.poll() is None,read()[-1200:]
+                    time.sleep(.03)
+                def click(block,button,repeat=1):
+                    match=re.search(rf'^hit 2 {block} (\d+) (\d+)',read(),re.M)
+                    assert match,read()[-1200:]
+                    left,width=map(int,match.groups())
+                    run('xdotool','mousemove',str(2048+left+width//2),'2100','click','--repeat',str(repeat),'--delay','8',str(button))
+                click(1,4,10)
+                click(1,5,10)
+                click(2,4,4)
+                click(4,1)
+                click(5,1)
+                time.sleep(2.2)
+                data=read()
+                assert data.count('action 1 ')==20,data[-1800:]
+                assert data.count('action 2 ')==4 and 'action 4 1' in data and 'action 5 1' in data
+                assert data.count('tick ')>=3 and 'temperature 4500' in data
+                assert p.poll() is None
+                win=next(l.split()[0] for l in tree.splitlines() if "3840x112" in l)
+                region=re.search(r'^hit 2 1 (\d+) (\d+)',data,re.M)
+                args=['target/latency',win,*region.groups(),'4']
+                print(run(*args).strip())
+                cpu=min(os.sched_getaffinity(0))
+                os.sched_setaffinity(p.pid,{cpu})
+                load=sp.Popen(['taskset','-c',str(cpu),'yes'],stdout=sp.DEVNULL)
+                try:
+                    print("contended",run(*args).strip())
+                finally:
+                    load.terminate()
+                    load.wait()
+                assert read().count('action 1 ')==220
+                print('PASS three docks, struts, 26 clicks and 3 ticks')
+            finally:
+                p.terminate()
+                p.wait(timeout=3)
+    finally:
+        x.terminate()
+        x.wait()

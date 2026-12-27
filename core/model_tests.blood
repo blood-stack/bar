@@ -1,0 +1,21 @@
+namespace barcore
+
+test "deadlines skip missed periods without drift" {
+    assert next_tick(1000000u64, 1100000u64) == 2000000u64
+    assert next_tick(1000000u64, 3200000u64) == 4000000u64
+}
+
+test "the slider matches volmix and clamps gain" {
+    assert slider(100i32) == 50i32
+    assert slider(200i32) == 75i32
+    assert slider(450i32) == 100i32
+    assert gain(55i32) == 120i32
+    assert gain(-5i32) == 0i32
+    assert gain(105i32) == 300i32
+}
+
+test "wheel steps preserve direction and limits" {
+    assert adjust(6400i32, 4i32) == 6500i32
+    assert adjust(1000i32, 5i32) == 1000i32
+    assert adjust(4500i32, 5i32) == 4350i32
+}

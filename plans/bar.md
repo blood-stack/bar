@@ -28,17 +28,17 @@ Blood 0.0.25. Pure barcore owns policy, app owns scheduling, layout and dispatch
 
 | Card | Files | Depends | Contract and RED case | Done-check | Commit |
 |---|---|---|---|---|---|
-| [ ] baseline | scripts/bench, scripts/test_bench.py | – | /proc totals include reaped CPU, missing PID invalidates run | python3 scripts/test_bench.py | test: measure bar process trees |
-| [ ] bootstrap | workspace.blood, package manifests, scripts/build, native/bar.h | – | pin and link bar.main | scripts/build | build: pin Blood workspace |
-| [ ] scheduler | app/main.blood, core/model.blood pair | bootstrap | next deadline skips missed ticks, no drift | blood test core/model_tests.blood | feat: schedule shared snapshots |
-| [ ] dock | native/dock.c, native/test_dock.c | bootstrap | ARGB bottom struts on offset outputs, expose and button delivery | scripts/smoke | feat: draw X11 docks |
-| [ ] workspaces | native/ipc.c, app/layout.blood | dock | i3 workspace changes, reconnect, urgent and mode | scripts/smoke | feat: follow i3 events |
-| [ ] layout | app/layout.blood, core/layout.blood pair | scheduler | Pango fit, media suffix, compact date then hide music before volume | blood test core/layout_tests.blood | feat: fit status to screens |
-| [ ] temperature | native/state.c, core/model.blood pair | scheduler | 150 K wheel, clamp 1000–6500, ordered steps | scripts/smoke | feat: preserve temperature clicks |
-| [ ] audio | native/audio.c, native/test_audio.c | bootstrap | pulse hardware fallback, ALSA Front/Surround, 5 point steps to 300% | scripts/check | feat: subscribe to audio |
-| [ ] notifications | native/state.c, app/main.blood | scheduler | pause count and three modes | scripts/smoke | feat: preserve DND |
-| [ ] media | native/media.c, native/test_media.c | bootstrap | only eligible MPRIS players, stale target refused | scripts/check | feat: follow media |
-| [ ] calendar | native/state.c, app/main.blood | scheduler | local date, HH:MM, anchored yad | scripts/smoke | feat: render clock |
+| [x] baseline | scripts/bench, scripts/test_bench.py | – | /proc totals include reaped CPU, missing PID invalidates run | python3 scripts/test_bench.py | test: measure bar process trees |
+| [x] bootstrap | workspace.blood, package manifests, scripts/build, native/bar.h | – | pin and link bar.main | scripts/build | build: pin Blood workspace |
+| [x] scheduler | app/main.blood, core/model.blood pair | bootstrap | next deadline skips missed ticks, no drift | blood test core/model_tests.blood | feat: schedule shared snapshots |
+| [x] dock | native/dock.c, native/test_dock.c | bootstrap | ARGB bottom struts on offset outputs, expose and button delivery | scripts/smoke | feat: draw X11 docks |
+| [x] workspaces | native/ipc.c, app/layout.blood | dock | i3 workspace changes, reconnect, urgent and mode | scripts/smoke | feat: follow i3 events |
+| [x] layout | app/layout.blood, core/layout.blood pair | scheduler | Pango fit, media suffix, compact date then hide music before volume | blood test core/layout_tests.blood | feat: fit status to screens |
+| [x] temperature | native/state.c, core/model.blood pair | scheduler | 150 K wheel, clamp 1000–6500, ordered steps | scripts/smoke | feat: preserve temperature clicks |
+| [x] audio | native/audio.c, native/test_audio.c | bootstrap | pulse hardware fallback, ALSA Front/Surround, 5 point steps to 300% | scripts/check | feat: subscribe to audio |
+| [x] notifications | native/state.c, app/main.blood | scheduler | pause count and three modes | scripts/smoke | feat: preserve DND |
+| [x] media | native/media.c, native/test_media.c | bootstrap | only eligible MPRIS players, stale target refused | scripts/check | feat: follow media |
+| [x] calendar | native/state.c, app/main.blood | scheduler | local date, HH:MM, anchored yad | scripts/smoke | feat: render clock |
 | [ ] integration | scripts/smoke, scripts/check | all providers | isolated X11 and mock services, input storms and provider stalls | scripts/check | test: exercise desktop |
 | [ ] optimize | scripts/bench, docs/benchmarks.md | integration | 3 alternating 300s trials after 30s warmup, 1h soak | scripts/bench | perf: verify release budgets |
 | [ ] cutover | scripts/switch, managed i3 template, docs/smoke-tests.md | optimize | validate rendered config, apply, reload, check docks, restore legacy on failure | scripts/switch | feat: activate Blood bar |
@@ -64,3 +64,7 @@ Gate each idle run on ≤1% of a core, ≤25 MiB PSS, no periodic spawns. Record
 ### Parallel native work
 
 Workers branch from the interface commit. dock owns native/dock.c and native/test_dock.c, media owns native/media.c and native/test_media.c, audio owns native/audio.c and native/test_audio.c. Each builds its own standalone harness with GLib and the corresponding libraries before parent integration. No other shared writable paths. Main owns the remaining cards.
+
+### 2026-12-27 implementation evidence
+
+The isolated provider branches were integrated, with follow-up fixes for gain quantization, Pulse operation ownership, long browser argument lists and offset output reservations. The internal dock API takes the calculated panel rectangle. The IPC adapter converts output rectangles once. Current release candidate passed scripts/check, including 4 Blood unit tests, 84 media assertions, 53 X checks, 200 pixel responses and nested i3 reservations. The original five-minute baseline in target/baseline.jsonl reached 28.6958% CPU and 41690 KiB final PSS. Remaining gates are the timed release run and verified live cutover. Full evaluation uses scripts/qualify, which drives scripts/bench. No remote is configured for this repository.

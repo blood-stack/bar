@@ -1,0 +1,14 @@
+#!/bin/bash
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+# Match the versioned runtime libraries when only headers are unpacked locally.
+flags=()
+for arg in "$@"; do
+    case $arg in
+        -lpulse|-lpulse-mainloop-glib) arg="-l:lib${arg#-l}.so.0";;
+        -lasound) arg=-l:libasound.so.2;;
+        -ljson-c) arg=-l:libjson-c.so.5;;
+    esac
+    flags+=("$arg")
+done
+exec clang-19 -Wno-unused-command-line-argument -I"$root/target/deps/usr/include" $(pkg-config --cflags pangocairo gio-2.0) "${flags[@]}"

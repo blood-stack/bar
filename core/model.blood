@@ -1,0 +1,24 @@
+namespace barcore
+
+pub fn next_tick(due: u64, now: u64) -> u64 {
+    due + (1u64 + (now - due) / 1000000u64) * 1000000u64
+}
+
+priv fn clamp(n: i32, low: i32, high: i32) -> i32 {
+    if n < low { low } else if n > high { high } else { n }
+}
+
+pub fn slider(percent: i32) -> i32 {
+    let p = clamp(percent, 0i32, 300i32)
+    if p <= 100i32 { p / 2i32 } else { 50i32 + (p - 100i32) / 4i32 }
+}
+
+pub fn gain(level: i32) -> i32 {
+    let p = clamp(level, 0i32, 100i32)
+    if p <= 50i32 { p * 2i32 } else { 100i32 + (p - 50i32) * 4i32 }
+}
+
+pub fn adjust(kelvin: i32, button: i32) -> i32 {
+    let step = if button == 4i32 { 150i32 } else { -150i32 }
+    clamp(kelvin + step, 1000i32, 6500i32)
+}

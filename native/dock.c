@@ -1,7 +1,7 @@
 /*
  * X11 ARGB bottom docks for the Blood bar.
  *
- * One override-redirect window per configured output, a _NET_WM_STRUT_PARTIAL
+ * One managed dock window per configured output, a _NET_WM_STRUT_PARTIAL
  * entry spanning that output's x range, Pango/PangoCairo text through a
  * cairo-xlib ARGB surface, and a GIO watch on the X connection fd. Drawing is
  * clipped to the union of rectangles that actually changed since the last
@@ -166,6 +166,7 @@ static void dock_screen_clear(DockScreen *screen)
     }
     if (dock_state.dpy && screen->win != None)
         XDestroyWindow(dock_state.dpy, screen->win);
+    if (screen->colormap) XFreeColormap(dock_state.dpy,screen->colormap);
     if (screen->frames)
         g_ptr_array_unref(screen->frames);
     if (screen->painted)
@@ -445,8 +446,11 @@ static void dock_paint_rect(DockScreen *screen, const DockRect *rect,
                 continue;
 
             if (item->bg && dock_parse_color(item->bg, color)) {
-                cairo_set_source_rgba(cr, color[0], color[1], color[2], color[3]);
+                cairo_set_source_rgb(cr, 68.0/255, 76.0/255, 82.0/255);
                 cairo_rectangle(cr, item->x, item->y, item->width, item->height);
+                cairo_fill(cr);
+                cairo_set_source_rgba(cr, color[0], color[1], color[2], color[3]);
+                cairo_rectangle(cr, item->x+1, item->y+1, item->width-2, item->height-2);
                 cairo_fill(cr);
             }
             if (!item->markup || !*item->markup)
@@ -471,7 +475,7 @@ static void dock_paint_rect(DockScreen *screen, const DockRect *rect,
     }
     cairo_restore(cr);
     if (screen->surface)
-        cairo_surface_mark_dirty(screen->surface);
+        cairo_surface_flush(screen->surface);
 }
 
 static void dock_paint_full(DockScreen *screen)
@@ -542,7 +546,7 @@ static void dock_update_strut(DockScreen *screen)
 
     if (!dock_state.dpy || screen->win == None || screen->w <= 0)
         return;
-    bottom = dock_state.root_h - screen->y;
+    bottom = screen->h;
     if (bottom < 0)
         bottom = 0;
     if (bottom > dock_state.root_h)
@@ -646,7 +650,7 @@ static int dock_create_window(DockScreen *screen, int index)
     }
 
     memset(&attributes, 0, sizeof(attributes));
-    attributes.override_redirect = True;
+    attributes.override_redirect = False;
     attributes.event_mask = ExposureMask | ButtonPressMask | StructureNotifyMask;
     attributes.background_pixel = 0;
     attributes.border_pixel = 0;
@@ -725,7 +729,7 @@ static void dock_handle_event(XEvent *event)
         if (index < 0)
             return;
         screen = &dock_state.screens[index];
-        if (event->xexpose.count == 0) {
+        {
             DockRect rect;
             rect.x = event->xexpose.x;
             rect.y = event->xexpose.y;
@@ -744,13 +748,12 @@ static void dock_handle_event(XEvent *event)
         {
             int resized = screen->w != event->xconfigure.width ||
                           screen->h != event->xconfigure.height;
-            screen->x = event->xconfigure.x;
-            screen->y = event->xconfigure.y;
+            // Reparented i3 ConfigureNotify coordinates are relative to the frame.
             screen->w = event->xconfigure.width;
             screen->h = event->xconfigure.height;
             if (resized)
                 dock_surface_recreate(screen);
-            dock_update_strut(screen);
+            if (resized) dock_update_strut(screen);
             dock_paint_full(screen);
             XFlush(dock_state.dpy);
         }
@@ -830,7 +833,7 @@ int bar_dock_init(void)
 
         resources = NULL;
         if (XGetWindowProperty(dpy, RootWindow(dpy, DefaultScreen(dpy)),
-                               resource_atom, 0, 512, False, XA_STRING,
+                               resource_atom, 0, 65536, False, XA_STRING,
                                &actual_type, &actual_format, &items, &after,
                                &data) == Success &&
             data && actual_format == 8) {
@@ -921,6 +924,8 @@ void bar_dock_set(int screen, int x, int y, int width, int height)
     }
 
     if (dock->win == None) {
+        if (!dock->frames) dock->frames = dock_frames_new();
+        if (!dock->painted) dock->painted = dock_frames_new();
         dock->x = x;
         dock->y = y;
         dock->w = width;

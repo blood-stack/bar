@@ -1,0 +1,8 @@
+#!/bin/bash
+# Explicit, unprivileged dependency preparation on Ubuntu 24.04.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p target/deps
+cd target/deps
+apt-get download libpulse-dev libasound2-dev libjson-c-dev
+for package in lib{pulse,asound2,json-c}-dev_*.deb; do dpkg-deb -x "$package" .; done

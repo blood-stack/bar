@@ -1,0 +1,9 @@
+Package {
+    name: "bar"
+    entry: "bar.main"
+    deps: [
+        Dep { name: "barcore" }
+        Dep { name: "barnative", allow_ffi: true }
+    ]
+    ffi: Ffi {}
+}

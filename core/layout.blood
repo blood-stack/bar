@@ -1,0 +1,8 @@
+namespace barcore
+pub fn fit(space: i32, music: i32, date: i32, time: i32, volume: i32, compact: i32) -> i32 {
+    if music + date + volume <= space { 0i32 }
+    else if music + time + volume <= space { 1i32 }
+    else if time + volume <= space { 2i32 }
+    else if time + compact <= space { 3i32 }
+    else { 4i32 }
+}

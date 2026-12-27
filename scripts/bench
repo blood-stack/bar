@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Sample a stable process set. CPU includes exited children reaped between snapshots."""
+import argparse, json, os, sys, time
+from pathlib import Path
+
+def ticks(stat):
+    return sum(map(int, stat.rsplit(')',1)[1].split()[11:15]))
+
+def sample(pids):
+    cpu = rss = pss = switches = 0
+    for pid in pids:
+        root = Path('/proc') / str(pid)
+        cpu += ticks((root/'stat').read_text())
+        for line in (root/'smaps_rollup').read_text().splitlines():
+            if line.startswith('Pss:'): pss += int(line.split()[1])
+            if line.startswith('Rss:'): rss += int(line.split()[1])
+        for thread in (root/'task').iterdir():
+            try:
+                switches += int((thread/'schedstat').read_text().split()[2])
+            except FileNotFoundError:
+                continue
+    return time.monotonic(), cpu, rss, pss, switches
+
+def legacy():
+    pids = []
+    for proc in Path('/proc').glob('[0-9]*'):
+        try:
+            if proc.stat().st_uid != os.getuid(): continue
+            name = (proc/'comm').read_text().strip()
+            if name in ('i3bar','i3blocks') or (name == 'python3' and
+                    any(s.endswith(b'/scripts/4k_status') for s in (proc/'cmdline').read_bytes().split(b'\0'))):
+                pids.append(int(proc.name))
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    if len(pids) != 9: raise SystemExit(f'Expected 9 legacy processes, found {len(pids)}')
+    return sorted(pids)
+
+def run(pids, seconds, warmup, name):
+    print(f'{name}: warming up {warmup}s',file=sys.stderr,flush=True)
+    time.sleep(warmup)
+    first = sample(pids)
+    for index in range(seconds+1):
+        time.sleep(max(0,first[0]+index-time.monotonic()))
+        now, cpu, rss, pss, switches = sample(pids)
+        elapsed = now-first[0]
+        row = dict(name=name, seconds=round(elapsed,3), ticks=cpu-first[1],
+                   cpu_pct=round(100*(cpu-first[1])/os.sysconf('SC_CLK_TCK')/elapsed,4),
+                   rss_kib=rss,pss_kib=pss,schedules=switches-first[4])
+        print(json.dumps(row),flush=True)
+        if index%30 == 0 or index==seconds: print(name,index,'/',seconds,file=sys.stderr,flush=True)
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--pid',type=int)
+    parser.add_argument('--seconds',type=int,default=300)
+    parser.add_argument('--warmup',type=int,default=30)
+    args=parser.parse_args()
+    run([args.pid] if args.pid else legacy(),args.seconds,args.warmup,'bar' if args.pid else 'legacy')

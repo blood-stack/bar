@@ -65,15 +65,12 @@ int main(void)
         CHECK(audio_cvolume_percent(&volume) == 300);
         pa_cvolume_set(&volume, 2, 0);
         CHECK(audio_cvolume_percent(&volume) == 0);
+        pa_cvolume_set(&volume, 2, audio_percent_to_volume(120));
+        CHECK(audio_cvolume_percent(&volume) == 120);
         CHECK(audio_cvolume_percent(NULL) == -1);
     }
 
-    /* Refresh once per second without drift, and only for sink/server events. */
-    CHECK(audio_refresh_due(0, -1) == 1);
-    CHECK(audio_refresh_due(500000, 0) == 0);
-    CHECK(audio_refresh_due(1000000, 0) == 1);
-    CHECK(audio_refresh_due(1500000, 1000000) == 0);
-    CHECK(audio_refresh_due(2000000, 1000000) == 1);
+    /* The shared Blood scheduler owns the periodic deadline. Also refresh on sink and server events. */
 
     CHECK(audio_event_refreshes(PA_SUBSCRIPTION_EVENT_SINK | PA_SUBSCRIPTION_EVENT_CHANGE) == 1);
     CHECK(audio_event_refreshes(PA_SUBSCRIPTION_EVENT_SERVER | PA_SUBSCRIPTION_EVENT_CHANGE) == 1);

@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Run an isolated read-only mirror, comparing alternating windows with the live legacy stack."""
+from pathlib import Path
+import hashlib, json, os, subprocess as sp, sys, time, statistics, tempfile, platform
+
+os.chdir(Path(__file__).resolve().parent.parent)
+quick=sys.argv[1:]==['--quick']
+assert quick or len(sys.argv)==1, 'Usage: scripts/qualify [--quick]'
+root=Path('target')/('quick' if quick else 'release')
+root.mkdir(exist_ok=True)
+gate=root/'passed.json'
+gate.unlink(missing_ok=True)
+binary=Path('target/bar')
+digest=lambda:hashlib.sha256(binary.read_bytes()).hexdigest()
+revision=digest()
+socket=sp.check_output(['i3','--get-socketpath'],text=True).strip()
+resources=sp.check_output(['xrdb','-query'])
+x=sp.Popen(['Xvfb','-displayfd','1','-screen','0','7808x2160x24','-nolisten','tcp','-noreset'],stdout=sp.PIPE,text=True)
+def measure(name,pid=None,seconds=300,warmup=30):
+    file=(root/name).with_suffix('.jsonl').open('w')
+    args=['scripts/bench','--seconds',str(seconds),'--warmup',str(warmup)]
+    if pid: args.extend(['--pid',str(pid)])
+    return sp.Popen(args,stdout=file)
+def stats(name):
+    rows=[json.loads(s) for s in (root/name).with_suffix('.jsonl').read_text().splitlines()]
+    return dict(cpu=rows[-1]['cpu_pct'],peak_pss=max(r['pss_kib'] for r in rows),
+                peak_rss=max(r['rss_kib'] for r in rows),end_pss=rows[-1]['pss_kib'],
+                schedules_s=round(rows[-1]['schedules']/rows[-1]['seconds'],2))
+def windows():
+    tree=sp.check_output(['xwininfo','-root','-tree'],env=env,text=True)
+    for rect in ('1920x88+5888+1532','2048x77+0+1579','3840x112+2048+2048'):
+        assert tree.count(rect)==1,tree
+def fd_count():
+    return len(list(Path(f'/proc/{panel.pid}/fd').iterdir()))
+soak=None
+panel=None
+try:
+    display=':'+x.stdout.readline().strip()
+    assert display[1:].isdigit()
+    env=dict(os.environ,DISPLAY=display,I3SOCK=socket,BAR_READ_ONLY='1',BAR_TIMING='1')
+    assert 'BAR_FIXTURE' not in env
+    sp.run(['xrdb','-load','-'],input=resources,env=env,check=True)
+    panel=sp.Popen([binary],env=env,stderr=(root/'ticks.log').open('w'))
+    time.sleep(3)
+    windows()
+    fds=fd_count()
+    soak=measure('soak',panel.pid,12 if quick else 3600,0 if quick else 30)
+    results={}
+    if not quick:
+        for i in range(3):
+            for name,pid in [('legacy',None),('bar',panel.pid)]:
+                key=name+str(i+1)
+                assert measure(key,pid).wait()==0
+                results[key]=stats(key)
+                print(key,results[key],flush=True)
+                windows()
+    assert soak.wait()==0 and panel.poll() is None
+    windows()
+    results['soak']=stats('soak')
+    timing=(root/'ticks.log').read_text().splitlines()
+    ticks=[list(map(int,line.split()[1:])) for line in timing if line.startswith('tick ')]
+    assert len(ticks)>=(12 if quick else 3600)
+    assert all(b[0]-a[0]==1000000 for a,b in zip(ticks,ticks[1:])), 'skipped tick'
+    results.update(max_lateness_us=max(t[1] for t in ticks),
+                   p95_lateness_us=statistics.quantiles([t[1] for t in ticks],n=100)[94],
+                   fd_growth=fd_count()-fds,sha256=revision,host=platform.machine(),
+                   revision=sp.check_output(['git','rev-parse','HEAD'],text=True).strip())
+    print(json.dumps(results,indent=2))
+    (root/'results.json').write_text(json.dumps(results,indent=2)+'\n')
+    assert digest()==revision, 'binary changed during trial'
+    assert results['fd_growth']<=1
+    for name in ['soak']+([] if quick else ['bar1','bar2','bar3']):
+        assert results[name]['cpu']<=1 and results[name]['peak_pss']<=25*1024,name
+    if not quick:
+        sp.run(['scripts/check'],check=True)
+        assert digest()==revision
+        gate.write_text(json.dumps(results)+'\n')
+finally:
+    for proc in (soak,panel,x):
+        if proc and proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=5)
