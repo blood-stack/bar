@@ -19,6 +19,6 @@ pub fn gain(level: i32) -> i32 {
 }
 
 pub fn adjust(kelvin: i32, button: i32) -> i32 {
-    let step = if button == 4i32 { 150i32 } else { -150i32 }
+    let step = if button == 4i32 { 250i32 } else { -250i32 }
     clamp(kelvin + step, 1000i32, 6500i32)
 }

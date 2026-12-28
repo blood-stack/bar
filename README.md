@@ -39,7 +39,7 @@ scripts/check
 
 ![The smaller panel shows a single game workspace, color temperature, speaker volume and local date and time](assets/compact.png)
 
-Click a workspace to focus it. Scroll the thermometer in 150 K steps or the speaker in five-point steps. Middle-click the speaker to switch outputs. Click the date to open a calendar. The clock shows hours and minutes.
+Click a workspace to focus it. Scroll up or down over the thermometer for ±250 K or the speaker for ±5 points on the displayed volume scale. Both X11 wheel pairs (4/5 and 6/7) work. Middle-click the speaker to switch outputs. Click the date to open a calendar. The clock shows hours and minutes.
 
 | Output | Panel at 135 DPI | Controls |
 | --- | --- | --- |

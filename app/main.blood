@@ -12,7 +12,8 @@ priv fn dispatch() needs { barnative.Platform } {
     let level = barcore.slider(barnative.Platform.volume())
     while barnative.Platform.pop(mut event) != 0i32 {
         let id = event[0]
-        let button = event[1]
+        // Some X11 pointer maps swap vertical and horizontal wheel buttons.
+        let button = if event[1] == 6i32 || event[1] == 7i32 { event[1] - 2i32 } else { event[1] }
         if button == 4i32 || button == 5i32 {
             if id == TEMPERATURE {
                 let current = barnative.Platform.temperature()

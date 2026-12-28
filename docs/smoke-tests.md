@@ -12,7 +12,7 @@ Verify three separate stages. Exercise isolated inputs, qualify the same binary 
 
 - **Action** — Apply the ubuntu-h7 include with refresh-config, validate i3, then run scripts/switch blood. **Expected** — i3 reports one BloodBar per bottom dock, and only one installed process owns the session. Failure restores the original include and reloads i3.
 - **Action** — Switch workspaces, enter and exit resize mode, and play or pause a song. **Expected** — Focus, mode and playback markers change immediately. A long filename retains its ending. Calendar text stays at HH:MM.
-- **Action** — Scroll temperature up and back, scroll gain down and back, and test the three notification modes. **Expected** — The controls use 150 K and five slider points per wheel notch. The secondary bar shows Notis, Silent or DND. Restore the prior settings.
+- **Action** — Scroll temperature up and back, scroll gain down and back, and test the three notification modes. **Expected** — The controls use 250 K and five displayed volume points per wheel notch. The secondary bar shows Notis, Silent or DND. Restore the prior settings.
 - **Action** — Run scripts/switch legacy for rollback. **Expected** — The three original i3bars return at their previous heights. The backup remains available. Only run scripts/switch blood again for a qualified build.
 
 The nested check also loads the legacy definitions, switches to Blood and restores i3bar. i3 4.23 can accept the new config without starting a missing i3bar on reload. The switch checks the session socket and bar IDs before stopping or starting those instances.

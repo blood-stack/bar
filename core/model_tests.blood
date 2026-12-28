@@ -15,7 +15,8 @@ test "the slider matches volmix and clamps gain" {
 }
 
 test "wheel steps preserve direction and limits" {
+    assert adjust(4500i32, 4i32) == 4750i32
     assert adjust(6400i32, 4i32) == 6500i32
     assert adjust(1000i32, 5i32) == 1000i32
-    assert adjust(4500i32, 5i32) == 4350i32
+    assert adjust(4500i32, 5i32) == 4250i32
 }
