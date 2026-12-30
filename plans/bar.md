@@ -81,6 +81,10 @@ Nested i3 4.23 accepted the new bar configuration on reload without starting its
 
 scripts/qualify exited 0. The three pairs and one-hour results are in docs/benchmarks.md. scripts/idle independently verified zero refresh helper executions. Both rendered configurations passed i3 -C. The managed conditional applies only on ubuntu-h7. scripts/switch legacy restored three i3bars, then scripts/switch blood restored all three BloodBar docks. ps confirmed one process directly under i3 after the explicit exec correction. The binary matches the release digest. Physical device actions were not triggered on the user's session.
 
+### Signal hardening (2026-12-30)
+
+The panel exited repeatedly with no X error. Traced runs showed termination on SIGRTMIN+1 while hex-dictation started; that helper refreshes processes named `bar` with `pkill -RTMIN+1`. `bar_start` now ignores SIGRTMIN+1 through SIGRTMIN+11 and `scripts/smoke` asserts the process survives a real SIGRTMIN+1. The rebuilt binary is installed, live SIGRTMIN+1 delivery left the panel running, DP-2 workspace clicks focused 1, 3, 4 and 11, and the process is directly parented by i3. scripts/check passed.
+
 ### Delivery
 
 Dotfiles commit 3677de98 was verified at origin/main. The Blood checkout has no configured upstream. The live confirmation measured 0.1267% of one core and 7.14 MiB peak PSS over 300.001 seconds. Final scripts/check and scripts/switch status both exited 0 and the rebuilt executable matched the installed bytes. Rollback remains scripts/switch legacy. On this host preserve the active and backup includes along with the locally installed binary.

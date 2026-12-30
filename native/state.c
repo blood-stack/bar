@@ -3,6 +3,7 @@
 #include <X11/Xresource.h>
 #include <glib-unix.h>
 #include <glib/gstdio.h>
+#include <signal.h>
 #include <sys/file.h>
 #include <stdio.h>
 #include <time.h>
@@ -298,6 +299,12 @@ int bar_wait(uint64_t due) {
 }
 
 int bar_start(void) {
+    // i3blocks-era tools refresh bar processes with SIGRTMIN+1 and up
+    // (hex-dictation, lock keys). A process named "bar" can receive those
+    // by name; the default action would end it. Ignore the refresh range and
+    // keep drawing on the normal one-second tick.
+    for (int sig = SIGRTMIN + 1; sig <= SIGRTMIN + 11; sig++)
+        signal(sig, SIG_IGN);
     demo=g_getenv("BAR_FIXTURE")!=NULL;
     trace=g_getenv("BAR_TRACE")!=NULL;
     timing=trace || g_getenv("BAR_TIMING")!=NULL;
