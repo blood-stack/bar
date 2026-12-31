@@ -6,7 +6,7 @@
 
 ![Four i3 workspaces on the secondary display, followed by color temperature, muted notifications, volume and the clock](assets/workspaces.png)
 *The secondary dock at 135 DPI: four i3 workspaces, colour temperature, muted notifications, volume and
-the clock. A capture of the running panel on the reference desktop, not a mockup.*
+the clock.*
 
 ## Why it exists
 
