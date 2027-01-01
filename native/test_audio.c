@@ -28,12 +28,21 @@ int main(void)
     CHECK(bar_muted() == 0);
     CHECK(bar_jack() == 0);
 
-    /* Pulse hardware sink wins; the default sink is the fallback. */
-    CHECK(audio_select_sink(AUDIO_HW_SINK, "alsa_output.default", sink, sizeof sink) == 0);
-    CHECK(strcmp(sink, AUDIO_HW_SINK) == 0);
-    CHECK(audio_select_sink("", "alsa_output.default", sink, sizeof sink) == 0);
-    CHECK(strcmp(sink, "alsa_output.default") == 0);
-    CHECK(audio_select_sink("", "", sink, sizeof sink) != 0);
+    /* Bluetooth beats the hardware jack, and the jack beats a plain default. */
+    {
+        const char *bt="bluez_output.5C_D1_9C_AE_8D_E6.1";
+
+        CHECK(audio_sink_score(bt, 1, 0) > audio_sink_score(AUDIO_HW_SINK, 0, 0));
+        CHECK(audio_sink_score(bt, 0, 1) > audio_sink_score(AUDIO_HW_SINK, 0, 0));
+        CHECK(audio_sink_score(bt, 0, 0) < audio_sink_score(AUDIO_HW_SINK, 0, 0));
+        CHECK(audio_sink_score(AUDIO_HW_SINK, 0, 0) > audio_sink_score("alsa_output.default", 0, 0));
+        CHECK(audio_sink_score("alsa_output.default", 0, 1) >
+              audio_sink_score("alsa_output.other", 0, 0));
+        CHECK(audio_sink_score("", 0, 0) == -1);
+        CHECK(audio_sink_score(NULL, 0, 0) == -1);
+        CHECK(audio_sink_score("bluez_output.5C_D1_9C_AE_8D_E6.1", 1, 0) == 6);
+    }
+    (void)sink;
 
     /* ALSA Front/Surround switches map to generic, headphones, speakers. */
     CHECK(audio_jack_from_switches(1, 1) == 0);

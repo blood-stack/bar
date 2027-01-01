@@ -29,9 +29,17 @@ static bool audio_event_refreshes(pa_subscription_event_type_t event) {
     int f=event & PA_SUBSCRIPTION_EVENT_FACILITY_MASK;
     return f==PA_SUBSCRIPTION_EVENT_SINK || f==PA_SUBSCRIPTION_EVENT_SERVER;
 }
-static int audio_select_sink(const char *hardware,const char *fallback,char *out,size_t size) {
-    const char *selected=hardware && *hardware?hardware:fallback;
-    return selected && *selected && g_strlcpy(out,selected,size)<size?0:-1;
+// Bluetooth wins while it plays or is chosen, then the hardware jack, then the default.
+static int audio_sink_score(const char *name,int running,int is_default) {
+    if (!name || !*name) return -1;
+    if (g_str_has_prefix(name,"bluez_output.")) {
+        if (running) return 6;
+        if (is_default) return 5;
+        return 1;
+    }
+    if (g_strcmp0(name,AUDIO_HW_SINK)==0) return 4;
+    if (is_default) return 3;
+    return 2;
 }
 static bool issued(pa_operation *op) {
     if (!op) return false;
@@ -39,29 +47,55 @@ static bool issued(pa_operation *op) {
     return true;
 }
 static void refresh(void);
-static void accept(pa_context *ctx,const pa_sink_info *info,int end,void *hardware) {
+static char default_sink[512];
+
+// Best sink seen so far in one listing, so a single query yields name and level.
+static int best_score;
+static char best_sink[512];
+static int best_gain, best_muted, best_channels;
+
+static void pick(pa_context *ctx,const pa_sink_info *info,int end,void *unused) {
     if (!end && info) {
-        int percent=audio_cvolume_percent(&info->volume);
-        channels=info->volume.channels;
-        if (audio_select_sink(hardware?info->name:NULL,info->name,sink,sizeof sink)) percent=-1;
-        if (percent!=gain || muted!=!!info->mute) {
-            gain=percent;
-            muted=!!info->mute;
-            bar_dirty();
+        int score=audio_sink_score(info->name,info->state==PA_SINK_RUNNING,
+                                   g_strcmp0(info->name,default_sink)==0);
+        if (score>best_score) {
+            best_score=score;
+            g_strlcpy(best_sink,info->name,sizeof best_sink);
+            best_gain=audio_cvolume_percent(&info->volume);
+            best_muted=!!info->mute;
+            best_channels=info->volume.channels;
         }
         return;
     }
-    // NULL name queries the server's default sink.
-    if (end<0 && hardware && issued(pa_context_get_sink_info_by_name(ctx,NULL,accept,NULL))) return;
-    if (end<0) { gain=-1; sink[0]=0; bar_dirty(); }
+    int percent=-1, now_muted=0;
+    if (end>0 && best_score>=0) {
+        g_strlcpy(sink,best_sink,sizeof sink);
+        percent=best_gain;
+        now_muted=best_muted;
+        channels=(uint8_t)best_channels;
+    } else {
+        sink[0]=0;
+    }
+    if (percent!=gain || now_muted!=muted) {
+        gain=percent;
+        muted=now_muted;
+        bar_dirty();
+    }
     pending=false;
     if (again) { again=false; refresh(); }
+}
+static void server(pa_context *ctx,const pa_server_info *info,void *unused) {
+    g_strlcpy(default_sink,info && info->default_sink_name?info->default_sink_name:"",
+              sizeof default_sink);
+    best_score=-1;
+    best_sink[0]=0;
+    if (!issued(pa_context_get_sink_info_list(ctx,pick,NULL))) { gain=-1; sink[0]=0; pending=false; }
 }
 static void refresh(void) {
     if (!context || pa_context_get_state(context)!=PA_CONTEXT_READY) return;
     if (pending) { again=true; return; }
     requested=g_get_monotonic_time();
-    pending=issued(pa_context_get_sink_info_by_name(context,AUDIO_HW_SINK,accept,GINT_TO_POINTER(1)));
+    pending=issued(pa_context_get_server_info(context,server,NULL));
 }
 static void changed(pa_context *ctx,pa_subscription_event_type_t type,uint32_t index,void *unused) {
     if (audio_event_refreshes(type)) refresh();

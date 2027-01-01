@@ -8,7 +8,7 @@ void bar_dirty(void);
 void bar_spawn(const char *const argv[]);
 void bar_audio_init(void);
 void bar_audio_tick(void); // refresh all data without blocking
-int bar_gain(void); // hardware or default sink first channel percent, -1 unavailable
+int bar_gain(void); // Bluetooth, hardware or default sink first channel percent, -1 unavailable
 int bar_muted(void);
 int bar_jack(void); // 0 generic, 1 headphones, 2 speakers
 void bar_set_gain(int percent);
